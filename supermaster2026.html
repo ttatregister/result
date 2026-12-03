@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=1400">
+<title>Entry List - Super Master Table Tennis Championship 2026</title>
+<script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f7fb;color:#222;font-family:Arial,Tahoma,sans-serif;min-width:1200px}header{background:linear-gradient(135deg,#002f6c,#0074d9);color:white;text-align:center;padding:30px 16px}h1{font-size:34px;margin:0;letter-spacing:1px}h2{font-size:24px;font-weight:400;margin:12px 0 0}.container{width:1250px;margin:24px auto}.filters{display:grid;grid-template-columns:1fr 1fr 1fr 1fr 120px;gap:12px;padding:18px;background:white;border-radius:14px;box-shadow:0 4px 16px #0001}input,select,button{min-width:0;padding:12px;border:1px solid #ccc;border-radius:9px;font-size:15px}button{background:#005bbb;color:white;border:0;cursor:pointer}button:hover{background:#004799}#summary{font-weight:bold;margin:18px 0 12px}.table-wrap{overflow-x:auto;background:white;border-radius:12px;box-shadow:0 4px 16px #0001}table{width:100%;border-collapse:collapse}th,td{padding:12px;text-align:left;white-space:nowrap;border-bottom:1px solid #e9edf2;font-size:14px}th{background:#003b7a;color:white;cursor:pointer}th:hover{background:#005bbb}tbody tr:hover{background:#eef6ff}#status{padding:20px;text-align:center;color:#526174}th button{background:transparent;padding:0;font-size:inherit;text-align:left}th button:hover{background:transparent}
+</style>
+</head>
+<body>
+<header><h1>ENTRY LIST</h1><h2>Super Master Table Tennis Championship 2026</h2></header>
+<main class="container">
+<div class="filters">
+<input id="nameSearch" placeholder="Search Name" aria-label="Search Name">
+<input id="codeSearch" placeholder="Search Code" aria-label="Search Code">
+<input id="teamSearch" placeholder="Search Team" aria-label="Search Team">
+<select id="eventFilter" aria-label="Event"><option value="">All Event</option></select>
+<button id="reset">Reset</button>
+</div>
+<div id="summary" aria-live="polite"></div>
+<div class="table-wrap"><div id="status" role="status">กำลังโหลดข้อมูล...</div><table id="entries" hidden><thead></thead><tbody></tbody></table></div>
+</main>
+<script>
+const csvUrl = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vSzpsnI0vhN9rQhHegsQJIR8S-8SSNLDtUqmvjHHlGPumiHCurVkHahongxlChD3qdKd-mlymgfgWkS/pub?output=csv';
+const $ = id => document.getElementById(id);
+const clean = v => String(v ?? '').trim();
+const norm = v => clean(v).normalize('NFC').toLowerCase();
+const key = v => norm(v).replace(/[\s_\-–]/g,'');
+const aliases = {
+ Event:['Event','Category','ประเภท','ประเภทการแข่งขัน','รุ่น','รุ่นอายุ'],
+ Code:['Code','Player Code','Athlete Code','รหัส','รหัสนักกีฬา','ID'],
+ Name:['Name','Player Name','Athlete Name','Full Name','ชื่อ','ชื่อ-นามสกุล','ชื่อนักกีฬา'],
+ Team:['Team','Club','Association','ทีม','สังกัด'],
+ Rank:['Rank','Ranking','อันดับ'], Point:['Point','Points','คะแนน'],
+ Gender:['Gender','Sex','เพศ'], Year:['Year','Birth Year','ปีเกิด'], Age:['Age','อายุ']
+};
+let data=[], columns=[], mapping={}, sortKey='', direction=1, ready=false;
+const en=new Intl.Collator('en',{numeric:true,sensitivity:'base'}), th=new Intl.Collator('th',{numeric:true,sensitivity:'base'});
+function group(v){return /^[a-z]/i.test(v)?0:/^[\u0E00-\u0E7F]/.test(v)?1:2;}
+function compare(a,b,numeric=false){a=clean(a);b=clean(b);if(!a||!b)return a? -1:b?1:0;if(numeric){const x=Number(a.replace(/,/g,'')),y=Number(b.replace(/,/g,''));if(Number.isFinite(x)&&Number.isFinite(y))return direction*(x-y);if(Number.isFinite(x)!==Number.isFinite(y))return Number.isFinite(x)?-1:1;}const g=group(a)-group(b);return g||direction*(group(a)===1?th:en).compare(a,b);}
+function fail(message){ready=false;$('status').hidden=false;$('status').textContent=message;$('entries').hidden=true;}
+function load(){if(!window.Papa){fail('ไม่สามารถโหลดตัวอ่าน CSV ได้ กรุณารีเฟรชหน้าเว็บ');return;}Papa.parse(csvUrl,{download:true,header:false,skipEmptyLines:'greedy',complete(result){try{const rows=result.data;const idx=rows.findIndex(row=>aliases.Event.some(a=>row.some(v=>key(v)===key(a)))&&aliases.Name.some(a=>row.some(v=>key(v)===key(a))));if(idx<0)throw Error('ไม่พบหัวตาราง Event และ Name กรุณาตรวจสอบ Google Sheet');const headers=rows[idx].map(clean);for(const [name,list] of Object.entries(aliases)){const i=headers.findIndex(h=>list.some(a=>key(h)===key(a)));if(i>=0)mapping[name]=i;}columns=Object.keys(aliases).filter(c=>mapping[c]!==undefined);data=rows.slice(idx+1).map(row=>Object.fromEntries(columns.map(c=>[c,clean(row[mapping[c]])]))).filter(row=>row.Name&&row.Event);const events=[...new Set(data.map(r=>r.Event))].sort((a,b)=>en.compare(a,b));$('eventFilter').replaceChildren(new Option('All Event',''),...events.map(v=>new Option(v,v)));for(const [field,id] of [['Code','codeSearch'],['Team','teamSearch']])if(mapping[field]===undefined){$(id).disabled=true;$(id).placeholder='No '+field+' column';}ready=true;render();}catch(e){fail(e.message);}},error(){fail('โหลดข้อมูลไม่สำเร็จ กรุณาตรวจสอบการ Publish to web ของ Google Sheet');}});}
+function render(){if(!ready)return;let rows=data.filter(r=>norm(r.Name).includes(norm($('nameSearch').value))&&norm(r.Code).includes(norm($('codeSearch').value))&&norm(r.Team).includes(norm($('teamSearch').value))&&(!$('eventFilter').value||r.Event===$('eventFilter').value));if(sortKey)rows.sort((a,b)=>compare(a[sortKey],b[sortKey],['Rank','Point','Year','Age'].includes(sortKey)));$('summary').textContent=`Total Entries : ${rows.length.toLocaleString()} / ${data.length.toLocaleString()}`;const table=$('entries'),head=document.createElement('tr');for(const c of columns){const cell=document.createElement('th'),btn=document.createElement('button');btn.textContent=c+(sortKey===c?(direction===1?' ▲':' ▼'):' ↕');cell.setAttribute('aria-sort',sortKey===c?(direction===1?'ascending':'descending'):'none');btn.onclick=()=>{direction=sortKey===c?-direction:1;sortKey=c;render();};cell.append(btn);head.append(cell);}table.tHead.replaceChildren(head);const fragment=document.createDocumentFragment();for(const row of rows){const tr=document.createElement('tr');for(const c of columns){const td=document.createElement('td');td.textContent=row[c];tr.append(td);}fragment.append(tr);}table.tBodies[0].replaceChildren(fragment);table.hidden=false;$('status').hidden=rows.length>0;$('status').textContent='ไม่พบข้อมูล';}
+for(const id of ['nameSearch','codeSearch','teamSearch'])$(id).addEventListener('input',render);$('eventFilter').addEventListener('change',render);$('reset').onclick=()=>{for(const id of ['nameSearch','codeSearch','teamSearch','eventFilter'])$(id).value='';sortKey='';direction=1;render();};load();
+</script>
+</body>
+</html>
